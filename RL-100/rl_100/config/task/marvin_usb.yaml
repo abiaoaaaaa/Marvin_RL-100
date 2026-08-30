@@ -1,0 +1,39 @@
+name: marvin_usb
+task_name: marvin_usb
+crop_shape: null
+
+shape_meta:
+  obs:
+    rgb_side_policy:
+      shape: [3, 128, 128]
+      type: rgb
+    rgb_wrist_1:
+      shape: [3, 128, 128]
+      type: rgb
+    rgb_wrist_1buchong:
+      shape: [3, 128, 128]
+      type: rgb
+    rgb_wrist_2:
+      shape: [3, 128, 128]
+      type: rgb
+    agent_pos:
+      shape: [24]
+      type: low_dim
+  action:
+    shape: [5]
+
+# BC training is deliberately offline. A Marvin Bridge runner will be added
+# separately after the policy passes dataset and mock-rollout validation.
+env_runner: null
+
+dataset:
+  _target_: rl_100.dataset.marvin_dataset.MarvinDataset
+  zarr_path: data/marvin_usb_bc.zarr
+  horizon: ${horizon}
+  n_obs_steps: ${n_obs_steps}
+  pad_before: ${eval:'${n_obs_steps}-1'}
+  pad_after: ${eval:'${n_action_steps}-1'}
+  seed: ${training.seed}
+  val_ratio: 0.1
+  max_train_episodes: null
+  sequence_stride: 1

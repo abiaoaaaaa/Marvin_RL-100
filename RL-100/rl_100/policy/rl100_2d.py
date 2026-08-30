@@ -10,9 +10,7 @@ from diffusers.schedulers.scheduling_ddpm import DDPMScheduler
 from termcolor import cprint
 import copy
 import time
-import pytorch3d.ops as torch3d_ops
 from copy import deepcopy
-from rl_100.unidpg.critic import IQL_Q_V_no
 from rl_100.model.common.normalizer import LinearNormalizer
 from rl_100.policy.base_policy import BasePolicy
 from rl_100.model.diffusion.conditional_unet1d import ConditionalUnet1D
@@ -358,6 +356,8 @@ class RL1002D(BasePolicy):
             action_embed_layer_norm=False,
             action_scale_norm: bool = False,
             ):
+        from rl_100.unidpg.critic import IQL_Q_V_no
+
         self.is_iql = is_iql
         if self.joint_opt_encoder:
             critic_obs_encoder = self.obs_encoder

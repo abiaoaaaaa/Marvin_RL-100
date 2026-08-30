@@ -28,23 +28,29 @@ import time
 import threading
 import fcntl
 from hydra.core.hydra_config import HydraConfig
-from rl_100.policy.rl100_3d import RL1003D
+from rl_100.policy.base_policy import BasePolicy
 from rl_100.dataset.base_dataset import BaseDataset
 from rl_100.env_runner.base_runner import BaseRunner
 from rl_100.common.checkpoint_util import TopKCheckpointManager
 from rl_100.common.pytorch_util import dict_apply, optimizer_to
 from rl_100.model.diffusion.ema_model import EMAModel
 from rl_100.model.common.lr_scheduler import get_scheduler
-from rl_100.unidpg.transition_model.configs import loaded_args
-from rl_100.unidpg.dynamics_eval_batch import dynamics_eval, train_dynamics
-from rl_100.unidpg.uni_ppo import BehaviorProximalPolicyOptimization
-from rl_100.unidpg.critic import IQL_Q_V_no, IQL_Q_V_online
-from rl_100.unidpg.critic import ValueLearner
-from rl_100.unidpg.net_online import ValueLearner_online
 from collections import deque
 from rl_100.model.common.cm_util import update_ema
 import glob
 OmegaConf.register_new_resolver("eval", eval, replace=True)
+
+
+def _load_rl_dependencies():
+    """Load MuJoCo/UniO4 dependencies only for critic or RL stages."""
+    global loaded_args, dynamics_eval, train_dynamics
+    global BehaviorProximalPolicyOptimization
+    global IQL_Q_V_no, IQL_Q_V_online, ValueLearner, ValueLearner_online
+    from rl_100.unidpg.transition_model.configs import loaded_args
+    from rl_100.unidpg.dynamics_eval_batch import dynamics_eval, train_dynamics
+    from rl_100.unidpg.uni_ppo import BehaviorProximalPolicyOptimization
+    from rl_100.unidpg.critic import IQL_Q_V_no, IQL_Q_V_online, ValueLearner
+    from rl_100.unidpg.net_online import ValueLearner_online
 
 # Snapshot/restore RNG so the iql_ft branch consumes random state without
 # leaking it into the subsequent PPO update. Enabled by default.
@@ -145,7 +151,7 @@ class TrainDP3Workspace:
         # self.output_dir = self.output_dir()
         self.device = cfg.training.device
         # configure model
-        self.model: RL1003D = hydra.utils.instantiate(cfg.policy)
+        self.model: BasePolicy = hydra.utils.instantiate(cfg.policy)
 
         # load pretrained 2D encoder if configured
         if getattr(cfg, 'use_pretrained_2DEncoder', False):
@@ -155,30 +161,33 @@ class TrainDP3Workspace:
                     self.get_pretrained_model_path(cfg.policy.stage1_model_name), device=self.device)
                 self.model.obs_encoder.switch_to_RL_stages()
 
-        self.ema_model: RL1003D = None
+        self.ema_model: BasePolicy = None
         if cfg.training.use_ema:
             try:
                 self.ema_model = copy.deepcopy(self.model)
             except Exception: # minkowski engine could not be copied. recreate it
                 self.ema_model = hydra.utils.instantiate(cfg.policy)
-        # unio4 for finetuning dp3
-        self.unio4 = BehaviorProximalPolicyOptimization(
-            policy=self.model,
-            device=torch.device(cfg.training.device),
-            policy_lr=cfg.unio4.bppo_lr,
-            clip_ratio=cfg.unio4.clip_ratio,
-            entropy_weight=cfg.unio4.entropy_weight,
-            decay=cfg.unio4.decay,
-            omega=cfg.unio4.omega,
-            batch_size=cfg.unio4.bppo_batch_size,
-            is_iql=cfg.critic.is_iql,
-            temperature=cfg.unio4.temperature,
-            ratio_strategy=cfg.unio4.ratio_strategy,
-            top_k=cfg.unio4.top_k,
-            num_inference_steps=cfg.policy.num_inference_steps,
-            fix_encoder=cfg.unio4.fix_encoder,
-            cfg=cfg,
-        )
+        # Pure behavior cloning must not require Gym, MuJoCo or UniO4.
+        self.unio4 = None
+        if not cfg.only_bc:
+            _load_rl_dependencies()
+            self.unio4 = BehaviorProximalPolicyOptimization(
+                policy=self.model,
+                device=torch.device(cfg.training.device),
+                policy_lr=cfg.unio4.bppo_lr,
+                clip_ratio=cfg.unio4.clip_ratio,
+                entropy_weight=cfg.unio4.entropy_weight,
+                decay=cfg.unio4.decay,
+                omega=cfg.unio4.omega,
+                batch_size=cfg.unio4.bppo_batch_size,
+                is_iql=cfg.critic.is_iql,
+                temperature=cfg.unio4.temperature,
+                ratio_strategy=cfg.unio4.ratio_strategy,
+                top_k=cfg.unio4.top_k,
+                num_inference_steps=cfg.policy.num_inference_steps,
+                fix_encoder=cfg.unio4.fix_encoder,
+                cfg=cfg,
+            )
 
         # configure training state
         self.optimizer = hydra.utils.instantiate(
@@ -340,7 +349,7 @@ class TrainDP3Workspace:
             verbose = False
         
         self.verbose = verbose
-        RUN_VALIDATION = False # reduce time cost
+        RUN_VALIDATION = True
         self.RUN_ROLLOUT = RUN_ROLLOUT
         self.RUN_VALIDATION = RUN_VALIDATION
         self.output_dir = self.output_dir()
@@ -361,7 +370,8 @@ class TrainDP3Workspace:
                     f.write(f"{' ' * indent}{key:20} : {value}\n")
 
         os.makedirs(self.unio4_output_dir, exist_ok=True)
-        self.unio4.set_ratio_log_dir(os.path.join(self.unio4_output_dir, 'ratio_logs'))
+        if self.unio4 is not None:
+            self.unio4.set_ratio_log_dir(os.path.join(self.unio4_output_dir, 'ratio_logs'))
         config_path = os.path.join(self.unio4_output_dir, 'config.txt')
 
         with open(config_path, 'w') as f:
@@ -635,10 +645,6 @@ class TrainDP3Workspace:
 
                     if topk_ckpt_path is not None:
                         self.save_checkpoint(path=topk_ckpt_path)
-                    if cfg.only_bc:
-                        self.unio4.set_policy(self.model); self.unio4.set_old_policy()
-                        os.makedirs(os.path.join(self.output_dir, 'bc'), exist_ok=True)
-                        self.unio4.save(os.path.join(self.output_dir, 'bc'))
                 # ========= eval end for this epoch ==========
                 policy.train()
 
@@ -654,6 +660,11 @@ class TrainDP3Workspace:
         # =============================== stage 1-1: end diffusion training ===============================
         if self.cfg.distill_phase == 'after_dp':
             self.distill2cm(train_dataloader, val_dataloader, wandb_run, env_runner, phase=self.cfg.distill_phase)
+        if self.cfg.only_bc:
+            if self._saving_thread is not None:
+                self._saving_thread.join()
+            cprint('BC-only training complete; skipping critic and RL initialization.', 'green')
+            return
         # =============================== stage 1-3: set for critic and dynamics training ===============================
         # print('re-create critic dataset without validation data')
         self.train_dataloader = train_dataloader
