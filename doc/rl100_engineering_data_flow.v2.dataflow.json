@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "diagram_type": "dataflow",
+  "meta": {
+    "title": "RL-100 代码工程数据流",
+    "locale": "zh-CN",
+    "output": "/home/xlb/code/RL-100/rl100_engineering_data_flow.html",
+    "animation": "none",
+    "quality_profile": "showcase",
+    "viewBox": [1080, 500],
+    "views": [
+      { "id": "startup", "label": "启动装配", "focus": ["launcher", "dataset", "workspace"], "note": "Bash/recipe 传入 Hydra overrides，Workspace 按 _target_ 实例化数据与模型组件。" },
+      { "id": "training", "label": "训练主路径", "focus": ["zarr", "dataset", "workspace", "policy", "rl-core"], "note": "DataLoader batch 进入策略 BC 损失，并在离线/在线阶段交给 IQL 与 UniPPO。" },
+      { "id": "runtime", "label": "交互与回流", "focus": ["policy", "env-runner", "replay", "rollout-h5", "data-prepare"], "note": "Runner 收集 transition；内存 replay 驱动在线更新，H5 经 ETL 形成下一版训练集。" }
+    ]
+  },
+  "stages": [
+    { "label": "入口与存储" },
+    { "label": "装配与采样" },
+    { "label": "训练组件" },
+    { "label": "运行时" },
+    { "label": "产物与回流" }
+  ],
+  "nodes": [
+    { "id": "launcher", "type": "frontend", "label": "启动器 + Hydra", "sublabel": "recipe / YAML", "stage": 0, "row": 0, "tag": "CLI" },
+    { "id": "zarr", "type": "database", "label": "训练 Zarr", "sublabel": "obs · action · reward", "stage": 0, "row": 1, "tag": "dataset" },
+    { "id": "rollout-h5", "type": "database", "label": "Rollout H5", "sublabel": "collected episodes", "stage": 0, "row": 2, "tag": "source" },
+    { "id": "workspace", "type": "backend", "label": "训练 Workspace", "sublabel": "train.py / train_real.py", "stage": 1, "row": 0, "tag": "run()" },
+    { "id": "dataset", "type": "backend", "label": "Dataset / Loader", "sublabel": "sampler · mask · norm", "stage": 1, "row": 1, "tag": "batch" },
+    { "id": "data-prepare", "type": "backend", "label": "数据准备 ETL", "sublabel": "build / extend", "stage": 1, "row": 2, "tag": "manifest" },
+    { "id": "policy", "type": "backend", "label": "RL1002D / 3D", "sublabel": "encoder · model", "stage": 2, "row": 0, "tag": "policy" },
+    { "id": "rl-core", "type": "backend", "label": "UniPPO + IQL", "sublabel": "critic · GAE", "stage": 2, "row": 2, "tag": "RL" },
+    { "id": "env-runner", "type": "external", "label": "Runner / 机器人", "sublabel": "predict · step · reward", "stage": 3, "row": 0, "tag": "rollout" },
+    { "id": "replay", "type": "messagebus", "label": "在线 Replay", "sublabel": "path · logprob · reward", "stage": 3, "row": 2, "tag": "buffer" },
+    { "id": "artifacts", "type": "database", "label": "模型与日志", "sublabel": "checkpoint · EMA", "stage": 4, "row": 0, "tag": "outputs" },
+    { "id": "next-data", "type": "database", "label": "下一版 Zarr", "sublabel": "source_manifest", "stage": 4, "row": 2, "tag": "flywheel" }
+  ],
+  "flows": [
+    { "id": "launch-workspace", "from": "launcher", "to": "workspace", "label": "配置覆盖", "classification": "Hydra graph", "variant": "emphasis", "route": "straight" },
+    { "id": "zarr-dataset", "from": "zarr", "to": "dataset", "label": "序列读取", "classification": "Zarr arrays", "variant": "default", "route": "straight" },
+    { "id": "h5-prepare", "from": "rollout-h5", "to": "data-prepare", "label": "轨迹源", "classification": "named source", "variant": "dashed", "route": "straight" },
+    { "id": "workspace-policy", "from": "workspace", "to": "policy", "label": "实例化", "classification": "Hydra target", "variant": "default", "route": "straight", "labelAt": [422, 95] },
+    { "id": "dataset-policy", "from": "dataset", "to": "policy", "label": "训练 batch", "classification": "obs + action", "variant": "emphasis" },
+    { "id": "dataset-rl", "from": "dataset", "to": "rl-core", "label": "离线转移", "classification": "s,a,r,s'", "variant": "dashed" },
+    { "id": "policy-runner", "from": "policy", "to": "env-runner", "label": "动作预测", "classification": "action chunk", "variant": "emphasis", "route": "straight" },
+    { "id": "rl-replay", "from": "rl-core", "to": "replay", "label": "更新接口", "classification": "actor/critic", "variant": "default", "route": "straight" },
+    { "id": "runner-replay", "from": "env-runner", "to": "replay", "label": "在线转移", "classification": "obs/logprob/reward", "variant": "default", "fromSide": "bottom", "toSide": "top", "route": "straight", "labelAt": [745, 270] },
+    { "id": "runner-artifacts", "from": "env-runner", "to": "artifacts", "label": "评估指标", "classification": "score", "variant": "default", "route": "straight" },
+    { "id": "policy-artifacts", "from": "policy", "to": "artifacts", "label": "模型状态", "classification": "checkpoint/EMA", "variant": "emphasis", "route": "top-channel", "labelAt": [745, 94] },
+    { "id": "prepare-next", "from": "data-prepare", "to": "next-data", "label": "构建新集", "classification": "build/extend", "variant": "emphasis", "route": "bottom-channel", "labelAt": [637, 455] }
+  ],
+  "cards": []
+}

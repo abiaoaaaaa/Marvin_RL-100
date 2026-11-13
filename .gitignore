@@ -71,5 +71,6 @@ tasks/
 scripts/past_bash/
 scripts/train_policy_online_cm_flip.sh
 AGENTS.md
+!RL-100/AGENTS.md
 .claude/
 .vscode/

@@ -490,7 +490,10 @@ class TrainDP3Workspace:
         latest_path = self.get_checkpoint_path(tag='latest')
         skip_diffusion_training = cfg.online and (self.cfg.training.resume == False)
         # ===============================stage 1-1: set for diffusion training ===============================
-        if not os.path.exists(latest_path) or self.cfg.training.resume == False or (self.cfg.off2off and not self.cfg.off2off_no_bc):
+        # BC-only runs must continue after loading latest.ckpt.  The generic
+        # stage-gating condition would otherwise interpret an existing
+        # checkpoint as "stage 1 already complete" and exit immediately.
+        if self.cfg.only_bc or not os.path.exists(latest_path) or self.cfg.training.resume == False or (self.cfg.off2off and not self.cfg.off2off_no_bc):
             # VIB module beta kl anealling
             total_steps = cfg.training.num_epochs * len(train_dataloader)
             if hasattr(self.model.obs_encoder, 'beta_kl'):

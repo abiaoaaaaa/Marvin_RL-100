@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "diagram_type": "dataflow",
+  "meta": {
+    "title": "RL-100 算法训练与数据飞轮",
+    "locale": "zh-CN",
+    "output": "/home/xlb/code/RL-100/rl100_algorithm_training_flow.html",
+    "animation": "none",
+    "quality_profile": "showcase",
+    "viewBox": [1080, 500],
+    "views": [
+      { "id": "prior", "label": "行为先验", "focus": ["demonstrations", "dataset", "bc-policy"], "note": "示范轨迹经序列化与归一化后，训练扩散或流式行为先验。" },
+      { "id": "offline", "label": "离线后训练", "focus": ["dataset", "critic", "bc-policy", "bppo"], "note": "IQL 提供优势，Behavior-Proximal PPO 约束策略更新幅度。" },
+      { "id": "closed-loop", "label": "部署闭环", "focus": ["bppo", "rollout", "distillation", "checkpoint"], "note": "改进策略用于 rollout、一步蒸馏与保存；新增轨迹进入下一轮数据构建。" }
+    ]
+  },
+  "stages": [
+    { "label": "经验来源" },
+    { "label": "训练数据" },
+    { "label": "策略与价值" },
+    { "label": "策略改进" },
+    { "label": "执行与产物" }
+  ],
+  "nodes": [
+    { "id": "demonstrations", "type": "external", "label": "示范与历史轨迹", "sublabel": "teleop / offline logs", "stage": 0, "row": 1, "tag": "episodes" },
+    { "id": "dataset", "type": "database", "label": "离线序列数据", "sublabel": "obs · action · reward", "stage": 1, "row": 1, "tag": "Zarr" },
+    { "id": "bc-policy", "type": "backend", "label": "BC 生成策略", "sublabel": "Diffusion / Flow", "stage": 2, "row": 0, "tag": "πBC" },
+    { "id": "critic", "type": "backend", "label": "IQL Q/V", "sublabel": "expectile · 双 Q", "stage": 2, "row": 2, "tag": "advantage" },
+    { "id": "bppo", "type": "backend", "label": "BPPO 策略更新", "sublabel": "clipped ratio", "stage": 3, "row": 1, "tag": "πRL" },
+    { "id": "checkpoint", "type": "database", "label": "训练检查点", "sublabel": "policy · EMA · critic", "stage": 4, "row": 0, "tag": "artifact" },
+    { "id": "rollout", "type": "external", "label": "环境 / 机器人", "sublabel": "rollout + 新轨迹", "stage": 4, "row": 1, "tag": "feedback" },
+    { "id": "distillation", "type": "backend", "label": "一步策略蒸馏", "sublabel": "CM / one-step flow", "stage": 4, "row": 2, "tag": "deploy" }
+  ],
+  "flows": [
+    { "id": "demo-data", "from": "demonstrations", "to": "dataset", "label": "处理后轨迹", "classification": "episode sequence", "variant": "emphasis", "route": "straight" },
+    { "id": "data-bc", "from": "dataset", "to": "bc-policy", "label": "观测动作窗", "classification": "normalized batch", "variant": "emphasis" },
+    { "id": "data-critic", "from": "dataset", "to": "critic", "label": "转移样本", "classification": "s,a,r,s'", "variant": "dashed" },
+    { "id": "bc-bppo", "from": "bc-policy", "to": "bppo", "label": "旧策略概率", "classification": "denoising path", "variant": "emphasis" },
+    { "id": "critic-bppo", "from": "critic", "to": "bppo", "label": "优势 A", "classification": "Q−V / GAE", "variant": "default" },
+    { "id": "bppo-checkpoint", "from": "bppo", "to": "checkpoint", "label": "评估保存", "classification": "state dict", "variant": "default", "labelAt": [850, 205] },
+    { "id": "bppo-rollout", "from": "bppo", "to": "rollout", "label": "动作块", "classification": "policy action", "variant": "emphasis", "route": "straight", "labelAt": [1035, 205] },
+    { "id": "bppo-distill", "from": "bppo", "to": "distillation", "label": "教师目标", "classification": "multi-step target", "variant": "default", "labelAt": [850, 335] }
+  ],
+  "cards": []
+}

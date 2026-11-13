@@ -1,0 +1,37 @@
+name: marvin_zadai
+task_name: marvin_zadai
+crop_shape: null
+
+shape_meta:
+  obs:
+    rgb_top:
+      shape: [3, 480, 640]
+      type: rgb
+    rgb_wrist_L:
+      shape: [3, 480, 640]
+      type: rgb
+    rgb_wrist_R:
+      shape: [3, 480, 640]
+      type: rgb
+    agent_pos:
+      shape: [16]
+      type: low_dim
+  action:
+    shape: [16]
+
+# LeRobot zadai_335_cleaned: 3 cameras, 16-dim state and 16-dim action.
+env_runner: null
+
+dataset:
+  _target_: rl_100.dataset.marvin_dataset.MarvinDataset
+  zarr_path: /home/xlb/data/zadai_335_cleaned.zarr
+  camera_keys: [rgb_top, rgb_wrist_L, rgb_wrist_R]
+  image_size: null
+  horizon: ${horizon}
+  n_obs_steps: ${n_obs_steps}
+  pad_before: ${eval:'${n_obs_steps}-1'}
+  pad_after: ${eval:'${n_action_steps}-1'}
+  seed: ${training.seed}
+  val_ratio: 0.1
+  max_train_episodes: null
+  sequence_stride: 1

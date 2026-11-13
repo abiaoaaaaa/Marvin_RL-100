@@ -1,0 +1,116 @@
+defaults:
+  - rl100_2d_epsilon
+  - _self_
+
+name: train_dp3_zadai_480
+task_name: ${task.name}
+shape_meta: ${task.shape_meta}
+
+task:
+  name: marvin_zadai
+  task_name: marvin_zadai
+  crop_shape: null
+  shape_meta:
+    obs:
+      rgb_top:
+        shape: [3, 480, 640]
+        type: rgb
+      rgb_wrist_L:
+        shape: [3, 480, 640]
+        type: rgb
+      rgb_wrist_R:
+        shape: [3, 480, 640]
+        type: rgb
+      agent_pos:
+        shape: [16]
+        type: low_dim
+    action:
+      shape: [16]
+  env_runner: null
+  dataset:
+    _target_: rl_100.dataset.marvin_dataset.MarvinDataset
+    zarr_path: /home/xlb/data/Data/lerobot/zadai_joint_merged_rl100.zarr
+    camera_keys: [rgb_top, rgb_wrist_L, rgb_wrist_R]
+    image_size: null
+    horizon: ${horizon}
+    n_obs_steps: ${n_obs_steps}
+    pad_before: ${eval:'${n_obs_steps}-1'}
+    pad_after: ${eval:'${n_action_steps}-1'}
+    seed: ${training.seed}
+    val_ratio: 0.1
+    max_train_episodes: null
+    sequence_stride: 32
+
+horizon: 101
+n_obs_steps: 2
+n_action_steps: 100
+only_bc: true
+offline: false
+online: false
+feature_type: 2D
+with_pointcloud: false
+use_agent_pos: true
+use_action_embed: false
+action_norm: true
+chunk_as_single_action: false
+num_inference_steps: 10
+env_num: 1
+use_vib: false
+use_recon: false
+kl_annealing: false
+encoder_type: resnet
+
+policy:
+  _target_: rl_100.policy.rl100_2d.RL1002D
+  scheduler_type: ddim
+  model: dp3
+  img_shape: [3, 480, 640]
+  down_dims: [128, 256, 512]
+  use_visual: true
+  use_aug: true
+  w_pc: false
+
+encoders:
+  resnet:
+    resize_shape: [480, 640]
+    crop_shape: null
+    random_crop: false
+    share_rgb_model: true
+    rgb_model:
+      weights: IMAGENET1K_V1
+
+dataloader:
+  batch_size: 16
+  num_workers: 8
+  persistent_workers: true
+
+val_dataloader:
+  batch_size: 16
+  num_workers: 8
+  persistent_workers: true
+
+training:
+  device: cuda:0
+  seed: 1000
+  resume: false
+  num_epochs: 150
+  rollout_every: 1000000
+  checkpoint_every: 10
+  val_every: 1
+  sample_every: 5
+  max_train_steps: null
+  max_val_steps: null
+
+use_wandb: true
+
+checkpoint:
+  save_ckpt: true
+  save_last_ckpt: true
+  topk:
+    monitor_key: val_loss
+    mode: min
+
+logging:
+  mode: online
+  project: marvin-rl100-zadai-bc
+  name: marvin_zadai_seed1000_chunk100
